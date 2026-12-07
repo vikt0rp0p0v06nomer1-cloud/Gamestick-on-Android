@@ -18,3 +18,8 @@ The GitHub Actions workflow builds a debug APK on pushes and pull requests.
 
 ## Emulator status
 The frontend and library management are implemented independently of emulator cores. A platform is not marked playable until its compatible core is integrated and tested. Emulator cores and game BIOS/firmware are not bundled.
+
+
+## Notes
+- Android CI pins Gradle 8.9 to match Android Gradle Plugin 8.7.3.
+- Controller support currently covers Android input discovery and event reception; per-game remapping and touch-overlay editing are follow-up work.
