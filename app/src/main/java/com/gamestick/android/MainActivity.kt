@@ -2,18 +2,21 @@ package com.gamestick.android
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.os.Bundle
 import android.content.Intent
 import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
 import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import android.view.Gravity
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.BitmapFactory
+import android.view.View
 import android.widget.*
 import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
 
 data class GameEntry(val title: String, val uri: Uri, val platform: String, val cover: Uri? = null)
 
@@ -21,118 +24,20 @@ class MainActivity : Activity() {
     private val games = mutableListOf<GameEntry>()
     private lateinit var list: LinearLayout
     private lateinit var status: TextView
+    private lateinit var count: TextView
     private var selectedFolder: Uri? = null
+    private var filterPlatform = "Все"
+    private var pendingCoverIndex = -1
+    private var pendingTitle = ""
+    private val prefs by lazy { getSharedPreferences("gamestick_library", MODE_PRIVATE) }
     private val folderRequest = 101
     private val coverRequest = 102
-    private var pendingCoverIndex = -1
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        window.decorView.systemUiVisibility = 5894 or 1024 or 512
-        render()
-        updateControllerStatus()
-    }
-
-    private fun render() {
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(24, 18, 24, 18)
-            setBackgroundColor(Color.rgb(12, 15, 21))
-        }
-        val heading = TextView(this).apply {
-            text = "GAMESTICK"
-            textSize = 28f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
-        }
-        root.addView(heading)
-        status = TextView(this).apply { textSize = 13f; setTextColor(Color.LTGRAY); text = "Подключённые контроллеры проверяются…" }
-        root.addView(status)
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(action("ИМПОРТ ПАПКИ") { chooseFolder() }, LinearLayout.LayoutParams(0, 52, 1f))
-        actions.addView(action("ДОБАВИТЬ ИГРУ") { addManualGame() }, LinearLayout.LayoutParams(0, 52, 1f))
-        root.addView(actions)
-        val scroll = ScrollView(this)
-        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 12, 0, 0) }
-        scroll.addView(list)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        setContentView(root)
-        refreshGames()
-    }
-
-    private fun action(label: String, click: () -> Unit) = Button(this).apply {
-        text = label
-        isAllCaps = false
-        setTextColor(Color.WHITE)
-        setBackgroundColor(Color.rgb(38, 53, 73))
-        setOnClickListener { click() }
-    }
-
-    private fun chooseFolder() {
-        val i = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        startActivityForResult(i, folderRequest)
-    }
-
-    private fun addManualGame() {
-        val input = EditText(this).apply { hint = "Название игры" }
-        AlertDialog.Builder(this).setTitle("Добавить игру").setView(input)
-            .setPositiveButton("Выбрать файл") { _, _ ->
-                val name = input.text.toString().trim()
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE)
-                }
-                startActivityForResult(i, 103)
-                pendingTitle = name
-            }.setNegativeButton("Отмена", null).show()
-    }
-    private var pendingTitle = ""
-
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-        val uri = data?.data ?: return
-        when (requestCode) {
-            folderRequest -> {
-                selectedFolder = uri
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                scanFolder(uri)
-            }
-            103 -> {
-                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                games.add(GameEntry(pendingTitle.ifBlank { DocumentFile.fromSingleUri(this, uri)?.name ?: "Новая игра" }, uri, detectPlatform(uri.toString())))
-                refreshGames()
-            }
-            coverRequest -> {
-                if (pendingCoverIndex in games.indices) games[pendingCoverIndex] = games[pendingCoverIndex].copy(cover = uri)
-                refreshGames()
-            }
-        }
-    }
-
-    private fun scanFolder(treeUri: Uri) {
-        val root = DocumentFile.fromTreeUri(this, treeUri) ?: return
-        val found = mutableListOf<GameEntry>()
-        fun walk(dir: DocumentFile) {
-            dir.listFiles().forEach { file ->
-                if (file.isDirectory) walk(file)
-                else {
-                    val name = file.name ?: return@forEach
-                    val ext = name.substringAfterLast('.', "").lowercase()
-                    val platform = extensions[ext]
-                    if (platform != null) found.add(GameEntry(name.substringBeforeLast('.'), file.uri, platform))
-                }
-            }
-        }
-        walk(root)
-        val existing = games.map { it.uri }.toSet()
-        games.addAll(found.filter { it.uri !in existing })
-        status.text = "Найдено игр: ${found.size} • Всего в библиотеке: ${games.size}"
-        refreshGames()
-    }
+    private val gameRequest = 103
+    private val platforms = listOf("Все", "Game Boy Advance", "Game Boy Color", "Game Boy", "NES", "SNES", "Nintendo 64", "PlayStation Portable", "Nintendo DS", "Nintendo 3DS", "Mega Drive", "Master System", "Game Gear", "32X", "Dreamcast", "Disc image", "Неизвестная платформа")
 
     private val extensions = mapOf(
         "gba" to "Game Boy Advance", "gbc" to "Game Boy Color", "gb" to "Game Boy",
-        "nes" to "NES", "fds" to "Famicom Disk System", "smc" to "SNES", "sfc" to "SNES",
+        "nes" to "NES", "fds" to "NES", "smc" to "SNES", "sfc" to "SNES",
         "z64" to "Nintendo 64", "n64" to "Nintendo 64", "v64" to "Nintendo 64",
         "iso" to "Disc image", "cso" to "Disc image", "chd" to "Disc image",
         "cue" to "Disc image", "bin" to "Disc image", "pbp" to "PlayStation Portable",
@@ -141,49 +46,302 @@ class MainActivity : Activity() {
         "gg" to "Game Gear", "32x" to "32X", "cdi" to "Dreamcast", "gdi" to "Dreamcast"
     )
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.systemUiVisibility = 5894 or 1024 or 512
+        loadLibrary()
+        render()
+        updateControllerStatus()
+    }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun render() {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(14), dp(22), dp(14))
+            setBackgroundColor(Color.rgb(10, 13, 19))
+        }
+        val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val brand = TextView(this).apply {
+            text = "GAMESTICK"
+            textSize = 27f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-black", Typeface.BOLD)
+        }
+        top.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(action("НАСТРОЙКИ") { showSettings() })
+        root.addView(top)
+        status = TextView(this).apply {
+            textSize = 12f; setTextColor(Color.LTGRAY); setPadding(0, dp(4), 0, dp(8))
+        }
+        root.addView(status)
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(action("ИМПОРТ ПАПКИ") { chooseFolder() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        actions.addView(action("ДОБАВИТЬ ИГРУ") { addManualGame() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        actions.addView(action("ПЛАТФОРМЫ") { showPlatforms() }, LinearLayout.LayoutParams(0, dp(46), 1f))
+        root.addView(actions)
+        count = TextView(this).apply { setTextColor(Color.rgb(145, 169, 197)); textSize = 12f; setPadding(2, dp(8), 0, dp(4)) }
+        root.addView(count)
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, platforms)
+            setSelection(platforms.indexOf(filterPlatform).coerceAtLeast(0))
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    filterPlatform = platforms[position]
+                    refreshGames()
+                }
+            }
+        }
+        root.addView(spinner)
+        val scroll = ScrollView(this)
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(8), 0, 0) }
+        scroll.addView(list)
+        root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        refreshGames()
+    }
+
+    private fun action(label: String, click: () -> Unit) = Button(this).apply {
+        text = label; textSize = 11f; isAllCaps = false
+        setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(34, 49, 68))
+        setOnClickListener { click() }
+    }
+
+    private fun chooseFolder() {
+        startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), folderRequest)
+    }
+
+    private fun addManualGame() {
+        val input = EditText(this).apply { hint = "Название игры" }
+        AlertDialog.Builder(this).setTitle("Добавить игру").setView(input)
+            .setPositiveButton("Выбрать файл") { _, _ ->
+                pendingTitle = input.text.toString().trim()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { type = "*/*"; addCategory(Intent.CATEGORY_OPENABLE) }
+                startActivityForResult(intent, gameRequest)
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        try { contentResolver.takePersistableUriPermission(uri, flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+        when (requestCode) {
+            folderRequest -> {
+                selectedFolder = uri
+                prefs.edit().putString("folder", uri.toString()).apply()
+                scanFolder(uri)
+            }
+            gameRequest -> {
+                val name = pendingTitle.ifBlank { DocumentFile.fromSingleUri(this, uri)?.name ?: "Новая игра" }
+                addGame(GameEntry(name, uri, detectPlatform(uri.toString())))
+            }
+            coverRequest -> {
+                if (pendingCoverIndex in games.indices) {
+                    games[pendingCoverIndex] = games[pendingCoverIndex].copy(cover = uri)
+                    saveLibrary()
+                    refreshGames()
+                }
+            }
+        }
+    }
+
+    private fun addGame(game: GameEntry) {
+        if (games.none { it.uri == game.uri }) games.add(game)
+        saveLibrary(); refreshGames()
+    }
+
+    private fun scanFolder(treeUri: Uri) {
+        val root = DocumentFile.fromTreeUri(this, treeUri) ?: return
+        val found = mutableListOf<GameEntry>()
+        fun walk(dir: DocumentFile, depth: Int) {
+            if (depth > 12) return
+            dir.listFiles().forEach { file ->
+                if (file.isDirectory) walk(file, depth + 1)
+                else {
+                    val name = file.name ?: return@forEach
+                    val ext = name.substringAfterLast('.', "").lowercase()
+                    val platform = extensions[ext]
+                    if (platform != null) found.add(GameEntry(name.substringBeforeLast('.'), file.uri, platform))
+                }
+            }
+        }
+        try { walk(root, 0) } catch (_: SecurityException) {
+            status.text = "Нет доступа к папке. Выберите её повторно."
+            return
+        }
+        val known = games.map { it.uri }.toSet()
+        games.addAll(found.filter { it.uri !in known })
+        saveLibrary()
+        status.text = "Сканирование завершено • найдено: ${found.size} • добавлено: ${games.size - known.size}"
+        refreshGames()
+    }
+
     private fun detectPlatform(path: String): String =
         extensions[path.substringAfterLast('.', "").lowercase()] ?: "Неизвестная платформа"
+
+    private fun saveLibrary() {
+        val array = JSONArray()
+        games.forEach { game ->
+            array.put(JSONObject().put("title", game.title).put("uri", game.uri.toString())
+                .put("platform", game.platform).put("cover", game.cover?.toString() ?: ""))
+        }
+        prefs.edit().putString("games", array.toString()).apply()
+    }
+
+    private fun loadLibrary() {
+        try {
+            val array = JSONArray(prefs.getString("games", "[]"))
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                games.add(GameEntry(item.optString("title"), Uri.parse(item.optString("uri")),
+                    item.optString("platform"), item.optString("cover").takeIf { it.isNotBlank() }?.let(Uri::parse)))
+            }
+            selectedFolder = prefs.getString("folder", null)?.let(Uri::parse)
+        } catch (_: Exception) { games.clear() }
+    }
 
     private fun refreshGames() {
         if (!::list.isInitialized) return
         list.removeAllViews()
-        games.forEachIndexed { index, game ->
+        val visible = games.withIndex().filter { filterPlatform == "Все" || it.value.platform == filterPlatform }
+        count.text = "ИГР В БИБЛИОТЕКЕ: ${games.size}   •   ПОКАЗАНО: ${visible.size}"
+        visible.forEach { indexed ->
+            val index = indexed.index
+            val game = indexed.value
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(12, 10, 12, 10); setBackgroundColor(Color.rgb(25, 31, 41))
+                setPadding(dp(10), dp(8), dp(8), dp(8)); setBackgroundColor(Color.rgb(24, 31, 42))
             }
+            val cover = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(Color.rgb(40, 49, 63))
+                val uri = game.cover
+                if (uri != null) try { contentResolver.openInputStream(uri)?.use { setImageBitmap(BitmapFactory.decodeStream(it)) } } catch (_: Exception) {}
+            }
+            row.addView(cover, LinearLayout.LayoutParams(dp(64), dp(76)))
             val info = TextView(this).apply {
                 text = "${game.title}\n${game.platform}"
-                textSize = 16f; setTextColor(Color.WHITE)
+                textSize = 15f; setTextColor(Color.WHITE); setPadding(dp(12), 0, dp(4), 0)
             }
             row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(Button(this).apply { text = "Обложка"; setOnClickListener { pendingCoverIndex = index; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), coverRequest) } })
-            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 8 })
+            row.addView(action("⋮") { showGameActions(index) })
+            row.setOnClickListener { showGameDetails(index) }
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(7) })
         }
-        if (games.isEmpty()) list.addView(TextView(this).apply {
-            text = "Библиотека пока пуста. Импортируйте папку с играми или добавьте игру вручную."
-            textSize = 16f; setTextColor(Color.LTGRAY); setPadding(8, 28, 8, 28)
+        if (visible.isEmpty()) list.addView(TextView(this).apply {
+            text = if (games.isEmpty()) "Библиотека пуста. Выберите папку с ROM-файлами или добавьте игру вручную."
+            else "В этой категории игр пока нет."
+            textSize = 15f; setTextColor(Color.LTGRAY); setPadding(dp(8), dp(30), dp(8), dp(30))
         })
+    }
+
+    private fun showGameActions(index: Int) {
+        if (index !in games.indices) return
+        val options = arrayOf("Изменить название", "Выбрать обложку", "Настройки платформы", "Удалить из библиотеки")
+        AlertDialog.Builder(this).setTitle(games[index].title).setItems(options) { _, which ->
+            when (which) {
+                0 -> editTitle(index)
+                1 -> { pendingCoverIndex = index; startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), coverRequest) }
+                2 -> showEmulatorSettings(games[index].platform)
+                3 -> AlertDialog.Builder(this).setMessage("Убрать игру из библиотеки? Сам файл не будет удалён.")
+                    .setPositiveButton("Удалить") { _, _ -> games.removeAt(index); saveLibrary(); refreshGames() }
+                    .setNegativeButton("Отмена", null).show()
+            }
+        }.show()
+    }
+
+    private fun editTitle(index: Int) {
+        val input = EditText(this).apply { setText(games[index].title) }
+        AlertDialog.Builder(this).setTitle("Название игры").setView(input)
+            .setPositiveButton("Сохранить") { _, _ -> games[index] = games[index].copy(title = input.text.toString().trim().ifBlank { games[index].title }); saveLibrary(); refreshGames() }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun showGameDetails(index: Int) {
+        val game = games[index]
+        AlertDialog.Builder(this).setTitle(game.title)
+            .setMessage("Платформа: ${game.platform}\nФайл: ${game.uri.lastPathSegment ?: game.uri}\n\nСостояние эмулятора: движок для этой платформы ещё не встроен в сборку.")
+            .setPositiveButton("Настройки эмулятора") { _, _ -> showEmulatorSettings(game.platform) }
+            .setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showEmulatorSettings(platform: String) {
+        val key = "emu_" + platform.replace(Regex("[^A-Za-z0-9]"), "_")
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val renderer = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Авто", "OpenGL", "Vulkan", "Программный"))
+            setSelection(prefs.getInt("${key}_renderer", 0).coerceIn(0, 3))
+        }
+        val resolution = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, listOf("Авто", "1x", "2x", "3x", "4x"))
+            setSelection(prefs.getInt("${key}_resolution", 0).coerceIn(0, 4))
+        }
+        val frameskip = CheckBox(this).apply { text = "Пропуск кадров (если поддерживается)"; isChecked = prefs.getBoolean("${key}_frameskip", false); setTextColor(Color.WHITE) }
+        val vsync = CheckBox(this).apply { text = "Вертикальная синхронизация"; isChecked = prefs.getBoolean("${key}_vsync", true); setTextColor(Color.WHITE) }
+        layout.addView(label("Рендерер")); layout.addView(renderer)
+        layout.addView(label("Масштаб разрешения")); layout.addView(resolution)
+        layout.addView(frameskip); layout.addView(vsync)
+        AlertDialog.Builder(this).setTitle("Параметры • $platform").setView(layout)
+            .setPositiveButton("Сохранить") { _, _ ->
+                prefs.edit().putInt("${key}_renderer", renderer.selectedItemPosition)
+                    .putInt("${key}_resolution", resolution.selectedItemPosition)
+                    .putBoolean("${key}_frameskip", frameskip.isChecked)
+                    .putBoolean("${key}_vsync", vsync.isChecked).apply()
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun label(text: String) = TextView(this).apply { this.text = text; setTextColor(Color.LTGRAY); textSize = 13f }
+
+    private fun showPlatforms() {
+        val available = games.groupBy { it.platform }.map { "${it.key}  •  ${it.value.size} игр" }.toTypedArray()
+        AlertDialog.Builder(this).setTitle("Платформы").setItems(available) { _, which ->
+            filterPlatform = available[which].substringBefore("  •")
+            render()
+        }.setPositiveButton("Все игры") { _, _ -> filterPlatform = "Все"; render() }
+            .setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showSettings() {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(8), dp(18), 0) }
+        val hideTouch = CheckBox(this).apply { text = "Скрывать сенсорные кнопки при геймпаде"; isChecked = prefs.getBoolean("hide_touch", true); setTextColor(Color.WHITE) }
+        val vibration = CheckBox(this).apply { text = "Виброотклик интерфейса"; isChecked = prefs.getBoolean("vibration", false); setTextColor(Color.WHITE) }
+        val autoScan = CheckBox(this).apply { text = "Сканировать выбранную папку при запуске"; isChecked = prefs.getBoolean("auto_scan", false); setTextColor(Color.WHITE) }
+        layout.addView(hideTouch); layout.addView(vibration); layout.addView(autoScan)
+        AlertDialog.Builder(this).setTitle("Настройки GameStick").setView(layout)
+            .setPositiveButton("Сохранить") { _, _ ->
+                prefs.edit().putBoolean("hide_touch", hideTouch.isChecked).putBoolean("vibration", vibration.isChecked)
+                    .putBoolean("auto_scan", autoScan.isChecked).apply()
+                if (autoScan.isChecked) selectedFolder?.let { scanFolder(it) }
+            }.setNegativeButton("Закрыть", null).show()
     }
 
     private fun updateControllerStatus() {
         val devices = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
             .filter { it.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0 }
-        status.text = if (devices.isEmpty()) "Геймпад не подключён • USB / Bluetooth поддерживаются Android"
-            else "Геймпад: " + devices.joinToString { it.name }
+        status.text = if (devices.isEmpty()) "Геймпад не подключён • USB и Bluetooth через Android"
+            else "КОНТРОЛЛЕР: " + devices.joinToString { it.name }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) {
-            status.text = "Геймпад активен: ${InputDevice.getDevice(event.deviceId)?.name ?: "Controller"}"
+        if (event.action == KeyEvent.ACTION_DOWN && event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) {
+            status.text = "КНОПКА: ${KeyEvent.keyCodeToString(event.keyCode)} • ${InputDevice.getDevice(event.deviceId)?.name ?: "Gamepad"}"
         }
         return super.dispatchKeyEvent(event)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
         if (event.source and InputDevice.SOURCE_JOYSTICK == InputDevice.SOURCE_JOYSTICK) {
-            status.text = "Стик геймпада активен: ${InputDevice.getDevice(event.deviceId)?.name ?: "Controller"}"
+            status.text = "СТИКИ / ТРИГГЕРЫ: ${InputDevice.getDevice(event.deviceId)?.name ?: "Gamepad"}"
         }
         return super.dispatchGenericMotionEvent(event)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::status.isInitialized) updateControllerStatus()
     }
 }
