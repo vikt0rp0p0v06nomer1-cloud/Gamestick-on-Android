@@ -344,7 +344,7 @@ class MainActivity : Activity() {
         val devices = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
             .filter { it.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0 }
         status.text = if (devices.isEmpty()) "Геймпад не подключён • USB и Bluetooth через Android"
-            else "КОНТРОЛЛЕР: " + devices.joinToString { it.name }
+            else "КОНТРОЛЛЕР: " + devices.joinToString(separator = ", ") { device: InputDevice -> device.name }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
