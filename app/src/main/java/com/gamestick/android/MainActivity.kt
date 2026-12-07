@@ -34,17 +34,49 @@ class MainActivity : Activity() {
     private val folderRequest = 101
     private val coverRequest = 102
     private val gameRequest = 103
-    private val platforms = listOf("Все", "Game Boy Advance", "Game Boy Color", "Game Boy", "NES", "SNES", "Nintendo 64", "PlayStation Portable", "Nintendo DS", "Nintendo 3DS", "Mega Drive", "Master System", "Game Gear", "32X", "Dreamcast", "Disc image", "Неизвестная платформа")
+    private val platforms = listOf(
+        "Все",
+        "Magnavox Odyssey",
+        "Atari 2600",
+        "Atari 5200",
+        "Intellivision",
+        "ColecoVision",
+        "Atari 7800",
+        "NES / Famicom",
+        "Sega Master System",
+        "Game Boy",
+        "PC Engine / TurboGrafx-16",
+        "Sega Mega Drive / Genesis",
+        "Super Nintendo / SNES",
+        "Neo Geo",
+        "Game Boy Color",
+        "Sega Game Gear",
+        "Atari Lynx",
+        "Sega 32X",
+        "Sega CD / Mega-CD",
+        "Atari Jaguar",
+        "Sega Saturn",
+        "PlayStation 1",
+        "Неизвестная платформа"
+    )
 
     private val extensions = mapOf(
-        "gba" to "Game Boy Advance", "gbc" to "Game Boy Color", "gb" to "Game Boy",
-        "nes" to "NES", "fds" to "NES", "smc" to "SNES", "sfc" to "SNES",
-        "z64" to "Nintendo 64", "n64" to "Nintendo 64", "v64" to "Nintendo 64",
-        "iso" to "Disc image", "cso" to "Disc image", "chd" to "Disc image",
-        "cue" to "Disc image", "bin" to "Disc image", "pbp" to "PlayStation Portable",
-        "nds" to "Nintendo DS", "3ds" to "Nintendo 3DS", "cia" to "Nintendo 3DS",
-        "md" to "Mega Drive", "gen" to "Mega Drive", "sms" to "Master System",
-        "gg" to "Game Gear", "32x" to "32X", "cdi" to "Dreamcast", "gdi" to "Dreamcast"
+        "a26" to "Atari 2600", "a52" to "Atari 5200", "a78" to "Atari 7800",
+        "int" to "Intellivision", "col" to "ColecoVision",
+        "nes" to "NES / Famicom", "fds" to "NES / Famicom",
+        "sms" to "Sega Master System",
+        "gb" to "Game Boy", "gbc" to "Game Boy Color",
+        "pce" to "PC Engine / TurboGrafx-16",
+        "md" to "Sega Mega Drive / Genesis", "gen" to "Sega Mega Drive / Genesis",
+        "smd" to "Sega Mega Drive / Genesis",
+        "smc" to "Super Nintendo / SNES", "sfc" to "Super Nintendo / SNES",
+        "gg" to "Sega Game Gear",
+        "lnx" to "Atari Lynx",
+        "32x" to "Sega 32X",
+        "j64" to "Atari Jaguar", "jag" to "Atari Jaguar",
+        "neo" to "Neo Geo",
+        "chd" to "PlayStation 1", "pbp" to "PlayStation 1",
+        "m3u" to "PlayStation 1"
     )
 
     override fun onCreate(savedInstanceState: Bundle?) {
