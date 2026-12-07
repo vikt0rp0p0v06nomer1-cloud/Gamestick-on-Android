@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private var filterPlatform = "Все"
     private var pendingCoverIndex = -1
     private var pendingTitle = ""
+    private var pendingMapping: String? = null
     private val prefs by lazy { getSharedPreferences("gamestick_library", MODE_PRIVATE) }
     private val folderRequest = 101
     private val coverRequest = 102
@@ -311,12 +312,32 @@ class MainActivity : Activity() {
         val vibration = CheckBox(this).apply { text = "Виброотклик интерфейса"; isChecked = prefs.getBoolean("vibration", false); setTextColor(Color.WHITE) }
         val autoScan = CheckBox(this).apply { text = "Сканировать выбранную папку при запуске"; isChecked = prefs.getBoolean("auto_scan", false); setTextColor(Color.WHITE) }
         layout.addView(hideTouch); layout.addView(vibration); layout.addView(autoScan)
+        layout.addView(action("НАСТРОИТЬ ГЕЙМПАД") { showControllerSetup() })
         AlertDialog.Builder(this).setTitle("Настройки GameStick").setView(layout)
             .setPositiveButton("Сохранить") { _, _ ->
                 prefs.edit().putBoolean("hide_touch", hideTouch.isChecked).putBoolean("vibration", vibration.isChecked)
                     .putBoolean("auto_scan", autoScan.isChecked).apply()
                 if (autoScan.isChecked) selectedFolder?.let { scanFolder(it) }
             }.setNegativeButton("Закрыть", null).show()
+    }
+
+
+    private fun showControllerSetup() {
+        val actions = arrayOf("Подтвердить / A", "Назад / B", "Меню / Start", "Пауза / Select", "Плечо L", "Плечо R")
+        AlertDialog.Builder(this).setTitle("Назначение кнопок").setItems(actions) { _, which ->
+            pendingMapping = actions[which]
+            Toast.makeText(this, "Нажми кнопку геймпада для действия: " + actions[which], Toast.LENGTH_LONG).show()
+        }.setPositiveButton("Проверка геймпада") { _, _ -> showControllerTest() }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun showControllerTest() {
+        val actions = arrayOf("Подтвердить / A", "Назад / B", "Меню / Start", "Пауза / Select", "Плечо L", "Плечо R")
+        val summary = actions.joinToString("\n") { name ->
+            val code = prefs.getInt("pad_" + name.hashCode(), -1)
+            name + ": " + if (code < 0) "не назначено" else KeyEvent.keyCodeToString(code)
+        }
+        AlertDialog.Builder(this).setTitle("Профиль контроллера").setMessage("Назначенные кнопки и проверка ввода:\n\n" + summary)
+            .setPositiveButton("Назначить") { _, _ -> showControllerSetup() }.setNegativeButton("Готово", null).show()
     }
 
     private fun updateControllerStatus() {
@@ -328,7 +349,14 @@ class MainActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.action == KeyEvent.ACTION_DOWN && event.source and InputDevice.SOURCE_GAMEPAD == InputDevice.SOURCE_GAMEPAD) {
-            status.text = "КНОПКА: ${KeyEvent.keyCodeToString(event.keyCode)} • ${InputDevice.getDevice(event.deviceId)?.name ?: "Gamepad"}"
+            val keyName = KeyEvent.keyCodeToString(event.keyCode)
+            val mapping = pendingMapping
+            if (mapping != null) {
+                prefs.edit().putInt("pad_" + mapping.hashCode(), event.keyCode).apply()
+                pendingMapping = null
+                Toast.makeText(this, mapping + " назначено: " + keyName, Toast.LENGTH_SHORT).show()
+            }
+            status.text = "КНОПКА: " + keyName + " • " + (InputDevice.getDevice(event.deviceId)?.name ?: "Gamepad")
         }
         return super.dispatchKeyEvent(event)
     }
