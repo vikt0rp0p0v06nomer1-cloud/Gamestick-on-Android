@@ -341,10 +341,19 @@ class MainActivity : Activity() {
     }
 
     private fun updateControllerStatus() {
-        val devices = InputDevice.getDeviceIds().mapNotNull { InputDevice.getDevice(it) }
-            .filter { it.sources and (InputDevice.SOURCE_GAMEPAD or InputDevice.SOURCE_JOYSTICK) != 0 }
+        val devices = mutableListOf<InputDevice>()
+        for (deviceId: Int in InputDevice.getDeviceIds()) {
+            val device: InputDevice? = InputDevice.getDevice(deviceId)
+            if (device != null) {
+                val gamepadSource = device.sources and InputDevice.SOURCE_GAMEPAD
+                val joystickSource = device.sources and InputDevice.SOURCE_JOYSTICK
+                if (gamepadSource == InputDevice.SOURCE_GAMEPAD || joystickSource == InputDevice.SOURCE_JOYSTICK) {
+                    devices.add(device)
+                }
+            }
+        }
         status.text = if (devices.isEmpty()) "Геймпад не подключён • USB и Bluetooth через Android"
-            else "КОНТРОЛЛЕР: " + devices.joinToString(separator = ", ") { device: InputDevice -> device.name }
+            else "КОНТРОЛЛЕР: " + devices.joinToString(separator = ", ") { device -> device.name }
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
